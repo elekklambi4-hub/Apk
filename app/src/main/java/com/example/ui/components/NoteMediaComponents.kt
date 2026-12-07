@@ -3,7 +3,6 @@ package com.example.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -22,18 +22,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,8 +40,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -72,197 +73,157 @@ data class NoteBlockEditorState(
     )
 }
 
+/**
+ * Tampilan isi catatan persis seperti email / dokumen:
+ * Gambar tampil utuh tanpa badge nomor, tanpa tombol silang, tanpa kotak/border terpisah,
+ * langsung diikuti tulisan teks di bawahnya.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun NoteImageBlockEditorCard(
+fun UnifiedMediaTextFlowItem(
     index: Int,
     block: NoteBlockEditorState,
     isSelected: Boolean,
     isSelectionMode: Boolean,
+    isFocusedBlock: Boolean,
+    focusRequester: FocusRequester,
     onTextValueChange: (TextFieldValue) -> Unit,
     onFocused: () -> Unit,
     onToggleSelect: () -> Unit,
     onPreviewImage: (String) -> Unit,
-    onRemoveBlock: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val borderColor = if (isSelected) AmberSecondary else CrimsonPrimary.copy(alpha = 0.85f)
-    val borderWidth = if (isSelected) 2.2.dp else 1.2.dp
 
-    Surface(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("note_media_block_$index"),
-        shape = RoundedCornerShape(16.dp),
-        color = if (isSelected) Color(0xFF281524) else Color(0xFF120C1B).copy(alpha = 0.85f),
-        border = BorderStroke(borderWidth, borderColor)
+            .then(
+                if (isSelected) {
+                    Modifier
+                        .background(AmberSecondary.copy(alpha = 0.16f))
+                        .border(1.5.dp, AmberSecondary.copy(alpha = 0.85f))
+                } else {
+                    Modifier
+                }
+            )
+            .testTag("note_media_block_$index")
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // 1. GAMBAR DI ATAS (dengan nomor urut 1..10, zoom, hapus, dan long-press untuk blok/pilih)
-            Box(
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    onClick = {
+                        if (isSelectionMode) {
+                            onToggleSelect()
+                        } else {
+                            onPreviewImage(block.imagePath)
+                        }
+                    },
+                    onLongClick = onToggleSelect
+                )
+                .testTag("note_image_item_$index")
+        ) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(File(block.imagePath))
+                    .crossfade(true)
+                    .build(),
+                contentDescription = "Gambar ${index + 1}",
+                contentScale = ContentScale.FillWidth,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                    .combinedClickable(
-                        onClick = {
-                            if (isSelectionMode) {
-                                onToggleSelect()
-                            } else {
-                                onPreviewImage(block.imagePath)
-                            }
-                        },
-                        onLongClick = onToggleSelect
-                    )
-                    .testTag("note_image_item_$index")
-            ) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(File(block.imagePath))
-                        .crossfade(true)
-                        .build(),
-                    contentDescription = "Gambar Catatan ${index + 1}",
-                    contentScale = ContentScale.Crop,
+                    .heightIn(max = 420.dp)
+            )
+
+            if (isSelected) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 150.dp, max = 240.dp)
+                        .matchParentSize()
+                        .background(AmberSecondary.copy(alpha = 0.22f))
                 )
-
-                if (isSelected) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .background(AmberSecondary.copy(alpha = 0.22f))
-                    )
-                }
-
-                // Top-left: Nomor gambar (1..10) + ikon zoom / status diblok
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        .padding(8.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(AmberSecondary)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                if (isSelected) AmberSecondary else Color(0xD9140E1E)
-                            )
-                            .border(
-                                1.dp,
-                                if (isSelected) AmberSecondary else CrimsonPrimary.copy(alpha = 0.85f),
-                                RoundedCornerShape(12.dp)
-                            )
-                            .combinedClickable(
-                                onClick = {
-                                    if (isSelectionMode) onToggleSelect() else onPreviewImage(block.imagePath)
-                                },
-                                onLongClick = onToggleSelect
-                            )
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (isSelected) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = "Diblok",
-                                tint = Color(0xFF140E1E),
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                        }
-                        Text(
-                            text = if (isSelected) "${index + 1} • Diblok" else "${index + 1}",
-                            color = if (isSelected) Color(0xFF140E1E) else Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    if (!isSelectionMode) {
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.6f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ZoomIn,
-                                contentDescription = "Perbesar Gambar",
-                                tint = Color.White,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                    }
-                }
-
-                // Top-right: hanya tombol hapus gambar (tanpa ikon salin permanen)
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xD92B101A))
-                        .border(1.dp, Color(0xFFFF5252), CircleShape)
-                        .clickable { onRemoveBlock() }
-                        .testTag("remove_image_button_$index"),
-                    contentAlignment = Alignment.Center
-                ) {
                     Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Hapus Gambar ${index + 1}",
-                        tint = Color(0xFFFF8A80),
-                        modifier = Modifier.size(15.dp)
+                        imageVector = Icons.Default.Check,
+                        contentDescription = "Diblok",
+                        tint = Color(0xFF140E1E),
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text(
+                        text = "Diblok",
+                        color = Color(0xFF140E1E),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
-
-            // Garis pemisah tipis antara gambar di atas dan tulisan di bawah
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(if (isSelected) AmberSecondary.copy(alpha = 0.5f) else CrimsonPrimary.copy(alpha = 0.35f))
-                    .padding(top = 1.dp)
-            )
-
-            // 2. TULISAN TEKS DI BAWAH GAMBAR
-            TextField(
-                value = block.textValue,
-                onValueChange = onTextValueChange,
-                placeholder = {
-                    Text(
-                        text = "Tulis teks di bawah gambar ${index + 1}...",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.42f)
-                    )
-                },
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    cursorColor = CrimsonPrimary,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent
-                ),
-                textStyle = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 72.dp)
-                    .onFocusChanged { if (it.isFocused) onFocused() }
-                    .testTag("note_block_text_input_$index")
-            )
         }
+
+        // Tulisan teks langsung di bawah gambar tanpa folder/kolom/border
+        UnifiedInlineTextField(
+            value = block.textValue,
+            onValueChange = onTextValueChange,
+            placeholder = if (isFocusedBlock) "Tulis teks..." else "",
+            onFocused = onFocused,
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(focusRequester)
+                .defaultMinSize(minHeight = 28.dp)
+                .padding(horizontal = 14.dp, vertical = 4.dp)
+                .testTag("note_block_text_input_$index")
+        )
     }
+}
+
+@Composable
+fun UnifiedInlineTextField(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    placeholder: String,
+    onFocused: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val textStyle = MaterialTheme.typography.bodyLarge.copy(
+        color = Color.White,
+        lineHeight = 22.sp
+    )
+
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        textStyle = textStyle,
+        cursorBrush = SolidColor(CrimsonPrimary),
+        modifier = modifier
+            .onFocusChanged { if (it.isFocused) onFocused() },
+        decorationBox = { innerTextField ->
+            Box(modifier = Modifier.fillMaxWidth()) {
+                if (value.text.isEmpty() && placeholder.isNotEmpty()) {
+                    Text(
+                        text = placeholder,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            color = Color.White.copy(alpha = 0.38f),
+                            lineHeight = 22.sp
+                        )
+                    )
+                }
+                innerTextField()
+            }
+        }
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun NoteImageBlockPreviewCard(
+fun UnifiedMediaTextPreviewItem(
     index: Int,
     block: NoteMediaBlock,
     isSelected: Boolean,
@@ -272,101 +233,63 @@ fun NoteImageBlockPreviewCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val borderColor = if (isSelected) AmberSecondary else CrimsonPrimary.copy(alpha = 0.85f)
-    val borderWidth = if (isSelected) 2.2.dp else 1.2.dp
 
-    Surface(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("note_preview_block_$index"),
-        shape = RoundedCornerShape(16.dp),
-        color = if (isSelected) Color(0xFF281524) else Color(0xFF120C1B).copy(alpha = 0.82f),
-        border = BorderStroke(borderWidth, borderColor)
+            .then(
+                if (isSelected) {
+                    Modifier
+                        .background(AmberSecondary.copy(alpha = 0.16f))
+                        .border(1.5.dp, AmberSecondary.copy(alpha = 0.85f))
+                } else {
+                    Modifier
+                }
+            )
+            .testTag("note_preview_block_$index")
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Gambar di atas
-            Box(
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    onClick = {
+                        if (isSelectionMode) onToggleSelect() else onPreviewImage(block.imagePath)
+                    },
+                    onLongClick = onToggleSelect
+                )
+        ) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(File(block.imagePath))
+                    .crossfade(true)
+                    .build(),
+                contentDescription = "Gambar Catatan ${index + 1}",
+                contentScale = ContentScale.FillWidth,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                    .combinedClickable(
-                        onClick = {
-                            if (isSelectionMode) onToggleSelect() else onPreviewImage(block.imagePath)
-                        },
-                        onLongClick = onToggleSelect
-                    )
-            ) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(File(block.imagePath))
-                        .crossfade(true)
-                        .build(),
-                    contentDescription = "Gambar Catatan ${index + 1}",
-                    contentScale = ContentScale.Crop,
+                    .heightIn(max = 420.dp)
+            )
+
+            if (isSelected) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(AmberSecondary.copy(alpha = 0.22f))
+                )
+            }
+        }
+
+        if (block.text.isNotBlank()) {
+            SelectionContainer {
+                Text(
+                    text = block.text,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Color.White.copy(alpha = 0.92f),
+                    lineHeight = 22.sp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 150.dp, max = 240.dp)
+                        .padding(horizontal = 14.dp, vertical = 4.dp)
                 )
-
-                if (isSelected) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .background(AmberSecondary.copy(alpha = 0.22f))
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (isSelected) AmberSecondary else Color(0xD9140E1E))
-                            .border(
-                                1.dp,
-                                if (isSelected) AmberSecondary else CrimsonPrimary.copy(alpha = 0.85f),
-                                RoundedCornerShape(12.dp)
-                            )
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (isSelected) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = "Diblok",
-                                tint = Color(0xFF140E1E),
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                        }
-                        Text(
-                            text = if (isSelected) "${index + 1} • Diblok" else "${index + 1}",
-                            color = if (isSelected) Color(0xFF140E1E) else Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-
-            // Tulisan di bawah gambar (bisa diblok/disalin secara native)
-            if (block.text.isNotBlank()) {
-                SelectionContainer {
-                    Text(
-                        text = block.text,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = Color.White.copy(alpha = 0.9f),
-                        lineHeight = 22.sp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp)
-                    )
-                }
             }
         }
     }
@@ -377,6 +300,7 @@ fun NoteImageBlockPreviewCard(
 fun FullscreenImagePreviewDialog(
     imagePath: String,
     onCopyImage: (String) -> Unit,
+    onDeleteImage: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -441,10 +365,33 @@ fun FullscreenImagePreviewDialog(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Salin Gambar",
+                            text = "Salin",
                             color = Color.White,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                if (onDeleteImage != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF2B101A))
+                            .border(1.dp, Color(0xFFFF5252), CircleShape)
+                            .clickable {
+                                onDeleteImage()
+                                onDismiss()
+                            }
+                            .testTag("fullscreen_delete_image_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteOutline,
+                            contentDescription = "Hapus Gambar",
+                            tint = Color(0xFFFF8A80),
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }

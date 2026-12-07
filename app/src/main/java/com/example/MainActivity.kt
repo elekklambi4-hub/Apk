@@ -108,7 +108,7 @@ fun NoteApp(viewModel: NoteViewModel) {
                     onFetchNote = { id -> viewModel.getNoteById(id) },
                     categories = viewModel.categories,
                     preferences = designPreferences,
-                    onSaveNote = { id, title, content, cat, pin, isLocked, password, color, imagePaths, mediaBlocks, stayInEdit ->
+                    onSaveNote = { id, title, content, cat, pin, isLocked, password, color, imagePaths, leadingText, mediaBlocks, stayInEdit ->
                         viewModel.saveNote(
                             id = id,
                             title = title,
@@ -119,6 +119,7 @@ fun NoteApp(viewModel: NoteViewModel) {
                             password = password,
                             colorHex = color,
                             imagePaths = imagePaths,
+                            leadingText = leadingText,
                             mediaBlocks = mediaBlocks,
                             stayInEdit = stayInEdit
                         )

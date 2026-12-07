@@ -18,6 +18,11 @@ data class NoteMediaBlock(
     val text: String = ""
 )
 
+data class NoteDocumentData(
+    val leadingText: String = "",
+    val blocks: List<NoteMediaBlock> = emptyList()
+)
+
 object NoteMediaHelper {
 
     private const val IMAGES_DIR = "note_images"
@@ -45,6 +50,23 @@ object NoteMediaHelper {
         }
     }
 
+    fun encodeMediaDocument(leadingText: String, blocks: List<NoteMediaBlock>): String {
+        if (leadingText.isBlank() && blocks.isEmpty()) return ""
+        val blocksArray = JSONArray()
+        blocks.take(MAX_NOTE_IMAGES).forEach { block ->
+            val obj = JSONObject().apply {
+                put("id", block.id)
+                put("imagePath", block.imagePath)
+                put("text", block.text)
+            }
+            blocksArray.put(obj)
+        }
+        return JSONObject().apply {
+            put("leadingText", leadingText)
+            put("blocks", blocksArray)
+        }.toString()
+    }
+
     fun encodeMediaBlocks(blocks: List<NoteMediaBlock>): String {
         if (blocks.isEmpty()) return ""
         val array = JSONArray()
@@ -59,14 +81,58 @@ object NoteMediaHelper {
         return array.toString()
     }
 
+    fun decodeMediaDocument(
+        contentBlocksRaw: String,
+        legacyContent: String,
+        legacyImagePathsRaw: String
+    ): NoteDocumentData {
+        val trimmed = contentBlocksRaw.trim()
+        if (trimmed.startsWith("{")) {
+            try {
+                val root = JSONObject(trimmed)
+                val leading = root.optString("leadingText", "")
+                val array = root.optJSONArray("blocks") ?: JSONArray()
+                val parsed = buildList {
+                    for (i in 0 until array.length()) {
+                        val obj = array.optJSONObject(i) ?: continue
+                        val imagePath = obj.optString("imagePath")
+                        if (imagePath.isNotBlank()) {
+                            add(
+                                NoteMediaBlock(
+                                    id = obj.optString("id").ifBlank { UUID.randomUUID().toString() },
+                                    imagePath = imagePath,
+                                    text = obj.optString("text", "")
+                                )
+                            )
+                        }
+                    }
+                }.take(MAX_NOTE_IMAGES)
+                return NoteDocumentData(leadingText = leading, blocks = parsed)
+            } catch (_: Exception) {
+                // Fallback below
+            }
+        }
+
+        val legacyBlocks = decodeMediaBlocks(contentBlocksRaw, legacyContent, legacyImagePathsRaw)
+        return if (legacyBlocks.isNotEmpty()) {
+            NoteDocumentData(leadingText = "", blocks = legacyBlocks)
+        } else {
+            NoteDocumentData(leadingText = legacyContent, blocks = emptyList())
+        }
+    }
+
     fun decodeMediaBlocks(
         contentBlocksRaw: String,
         legacyContent: String,
         legacyImagePathsRaw: String
     ): List<NoteMediaBlock> {
-        if (contentBlocksRaw.isNotBlank()) {
+        val trimmed = contentBlocksRaw.trim()
+        if (trimmed.startsWith("{")) {
+            return decodeMediaDocument(contentBlocksRaw, legacyContent, legacyImagePathsRaw).blocks
+        }
+        if (trimmed.isNotBlank()) {
             try {
-                val array = JSONArray(contentBlocksRaw)
+                val array = JSONArray(trimmed)
                 val parsed = buildList {
                     for (i in 0 until array.length()) {
                         val obj = array.optJSONObject(i) ?: continue
@@ -99,6 +165,15 @@ object NoteMediaHelper {
         }
     }
 
+    fun combineDocumentText(leadingText: String, blocks: List<NoteMediaBlock>): String {
+        return buildList {
+            if (leadingText.isNotBlank()) add(leadingText.trim())
+            blocks.forEach { block ->
+                if (block.text.isNotBlank()) add(block.text.trim())
+            }
+        }.joinToString("\n\n")
+    }
+
     fun combineBlocksText(blocks: List<NoteMediaBlock>): String {
         return blocks
             .mapNotNull { block -> block.text.trim().takeIf { it.isNotEmpty() } }
@@ -126,6 +201,22 @@ object NoteMediaHelper {
             } ?: return null
 
             if (destFile.exists() && destFile.length() > 0L) destFile.absolutePath else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun createCameraImageTarget(context: Context): Pair<File, Uri>? {
+        return try {
+            val dir = File(context.filesDir, IMAGES_DIR)
+            if (!dir.exists()) dir.mkdirs()
+            val file = File(dir, "note_cam_${UUID.randomUUID()}.jpg")
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file
+            )
+            file to uri
         } catch (_: Exception) {
             null
         }

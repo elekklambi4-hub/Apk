@@ -1,6 +1,14 @@
 package com.example.ui.components
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -98,6 +106,22 @@ fun BottomSettingsAccordionBundle(
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
+
+    var isCameraPermissionGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val settingsCameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        isCameraPermissionGranted = granted
+        Toast.makeText(
+            context,
+            if (granted) "Izin kamera diizinkan perangkat" else "Izin kamera ditolak — buka Pengaturan HP",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
 
     // Individual accordion states for each of the 4 features (always closed by default)
     var isFocusExpanded by remember { mutableStateOf(false) }
@@ -799,6 +823,67 @@ fun BottomSettingsAccordionBundle(
                                             Text(text = "$totalWordCount", fontWeight = FontWeight.Bold, color = CrimsonPrimary, fontSize = 16.sp)
                                             Text(text = "Total Kata", fontSize = 10.sp, color = Color.White.copy(alpha = 0.6f))
                                         }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                // Status Izin Perangkat
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF22162B).copy(alpha = 0.7f))
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Izin Perangkat (Kamera)",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 12.sp
+                                        )
+                                        Text(
+                                            text = if (isCameraPermissionGranted) "Diizinkan perangkat" else "Belum diizinkan — ketuk Izinkan",
+                                            color = if (isCameraPermissionGranted) AmberSecondary else Color.White.copy(alpha = 0.6f),
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (!isCameraPermissionGranted) {
+                                            Text(
+                                                text = "Izinkan",
+                                                color = Color.White,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(CrimsonPrimary)
+                                                    .clickable {
+                                                        settingsCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                                    }
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = "Info HP",
+                                            color = AmberSecondary,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(Color.White.copy(alpha = 0.08f))
+                                                .clickable {
+                                                    val intent = Intent(
+                                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                        Uri.fromParts("package", context.packageName, null)
+                                                    )
+                                                    context.startActivity(intent)
+                                                }
+                                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        )
                                     }
                                 }
                             }

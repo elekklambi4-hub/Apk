@@ -84,4 +84,32 @@ class ExampleRobolectricTest {
     val clipText = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
     assertEquals("Teks diblok", clipText)
   }
+
+  @Test
+  fun `encode and decode unified document preserves leading text and blocks`() {
+    val blocks = (1..10).map { index ->
+      com.example.data.media.NoteMediaBlock(
+        id = "doc_block_$index",
+        imagePath = "/data/user/0/app/files/note_images/doc_$index.jpg",
+        text = if (index <= 2) "Yuhu $index" else ""
+      )
+    }
+    val encoded = com.example.data.media.NoteMediaHelper.encodeMediaDocument(
+      leadingText = "Contohnya seperti ini",
+      blocks = blocks
+    )
+    val decoded = com.example.data.media.NoteMediaHelper.decodeMediaDocument(
+      contentBlocksRaw = encoded,
+      legacyContent = "",
+      legacyImagePathsRaw = ""
+    )
+    assertEquals("Contohnya seperti ini", decoded.leadingText)
+    assertEquals(10, decoded.blocks.size)
+    assertEquals("Yuhu 1", decoded.blocks[0].text)
+    assertEquals("Yuhu 2", decoded.blocks[1].text)
+    assertEquals(
+      "Contohnya seperti ini\n\nYuhu 1\n\nYuhu 2",
+      com.example.data.media.NoteMediaHelper.combineDocumentText(decoded.leadingText, decoded.blocks)
+    )
+  }
 }

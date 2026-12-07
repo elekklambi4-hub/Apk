@@ -142,6 +142,7 @@ class NoteViewModel(application: Application) : AndroidViewModel(application) {
         password: String?,
         colorHex: Long,
         imagePaths: List<String> = emptyList(),
+        leadingText: String = "",
         mediaBlocks: List<com.example.data.media.NoteMediaBlock> = emptyList(),
         stayInEdit: Boolean = false,
         onComplete: (Long) -> Unit = {}
@@ -156,12 +157,12 @@ class NoteViewModel(application: Application) : AndroidViewModel(application) {
                 imagePaths.take(com.example.data.media.NoteMediaHelper.MAX_NOTE_IMAGES)
             }
             val cleanContent = if (cleanBlocks.isNotEmpty()) {
-                com.example.data.media.NoteMediaHelper.combineBlocksText(cleanBlocks)
+                com.example.data.media.NoteMediaHelper.combineDocumentText(leadingText, cleanBlocks)
             } else {
-                content.trim()
+                leadingText.ifBlank { content }.trim()
             }
             val encodedImages = com.example.data.media.NoteMediaHelper.encodeImagePaths(resolvedPaths)
-            val encodedBlocks = com.example.data.media.NoteMediaHelper.encodeMediaBlocks(cleanBlocks)
+            val encodedBlocks = com.example.data.media.NoteMediaHelper.encodeMediaDocument(leadingText, cleanBlocks)
 
             val savedId: Long = if (id == null || id == 0L) {
                 repository.insertNote(
