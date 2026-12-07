@@ -1,0 +1,6 @@
+{
+  "name": "4shaedes",
+  "description": "Aplikasi catatan elegan dengan latar belakang kustom anime dan mode layar penuh.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
