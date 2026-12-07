@@ -112,4 +112,25 @@ class ExampleRobolectricTest {
       com.example.data.media.NoteMediaHelper.combineDocumentText(decoded.leadingText, decoded.blocks)
     )
   }
+
+  @Test
+  fun `copy mixed images and text places both text and image uris in clipboard`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val imgDir = java.io.File(context.filesDir, "note_images").apply { mkdirs() }
+    val tempImg = java.io.File(imgDir, "test_clip.jpg").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
+    val copied = com.example.data.media.NoteMediaHelper.copyNoteAndImagesToClipboard(
+      context = context,
+      title = "",
+      content = "Contohnya seperti ini\n\nYuhu",
+      imagePaths = listOf(tempImg.absolutePath)
+    )
+    org.junit.Assert.assertTrue(copied)
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+    val clip = clipboard.primaryClip
+    org.junit.Assert.assertNotNull(clip)
+    assertEquals(2, clip!!.itemCount)
+    assertEquals("Contohnya seperti ini\n\nYuhu", clip.getItemAt(0).text.toString())
+    org.junit.Assert.assertNotNull(clip.getItemAt(1).uri)
+    tempImg.delete()
+  }
 }

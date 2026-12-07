@@ -367,7 +367,12 @@ object NoteMediaHelper {
             }
 
             clipboard.setPrimaryClip(clipData)
-            Toast.makeText(context, "Gambar & tulisan berhasil disalin", Toast.LENGTH_SHORT).show()
+            val toastMsg = if (textToCopy.isBlank()) {
+                "${existingFiles.size} gambar disalin ke papan klip"
+            } else {
+                "Gambar & tulisan berhasil disalin"
+            }
+            Toast.makeText(context, toastMsg, Toast.LENGTH_SHORT).show()
             true
         } catch (_: Exception) {
             if (textToCopy.isNotBlank()) {

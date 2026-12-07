@@ -169,18 +169,111 @@ fun UnifiedMediaTextFlowItem(
         }
 
         // Tulisan teks langsung di bawah gambar tanpa folder/kolom/border
+        Box(modifier = Modifier.fillMaxWidth()) {
+            UnifiedInlineTextField(
+                value = block.textValue,
+                onValueChange = onTextValueChange,
+                placeholder = if (isFocusedBlock) "Tulis teks..." else "",
+                onFocused = onFocused,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester)
+                    .defaultMinSize(minHeight = 28.dp)
+                    .padding(horizontal = 14.dp, vertical = 4.dp)
+                    .testTag("note_block_text_input_$index")
+            )
+
+            if (isSelectionMode) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .combinedClickable(
+                            onClick = onToggleSelect,
+                            onLongClick = onToggleSelect
+                        )
+                        .testTag("note_block_text_select_overlay_$index")
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun UnifiedSelectableLeadingTextBlock(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    placeholder: String,
+    isSelected: Boolean,
+    isSelectionMode: Boolean,
+    hasBlocksBelow: Boolean,
+    onFocused: () -> Unit,
+    onToggleSelect: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (isSelected) {
+                    Modifier
+                        .background(AmberSecondary.copy(alpha = 0.16f))
+                        .border(1.5.dp, AmberSecondary.copy(alpha = 0.85f))
+                } else {
+                    Modifier
+                }
+            )
+            .testTag("note_leading_text_block")
+    ) {
         UnifiedInlineTextField(
-            value = block.textValue,
-            onValueChange = onTextValueChange,
-            placeholder = if (isFocusedBlock) "Tulis teks..." else "",
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = placeholder,
             onFocused = onFocused,
             modifier = Modifier
                 .fillMaxWidth()
-                .focusRequester(focusRequester)
-                .defaultMinSize(minHeight = 28.dp)
-                .padding(horizontal = 14.dp, vertical = 4.dp)
-                .testTag("note_block_text_input_$index")
+                .defaultMinSize(minHeight = if (hasBlocksBelow) 20.dp else 320.dp)
+                .padding(horizontal = 14.dp, vertical = 8.dp)
+                .testTag("note_content_input")
         )
+
+        if (isSelected) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(AmberSecondary)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = "Teks Diblok",
+                    tint = Color(0xFF140E1E),
+                    modifier = Modifier.size(12.dp)
+                )
+                Spacer(modifier = Modifier.width(3.dp))
+                Text(
+                    text = "Diblok",
+                    color = Color(0xFF140E1E),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        if (isSelectionMode && value.text.isNotBlank()) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .combinedClickable(
+                        onClick = onToggleSelect,
+                        onLongClick = onToggleSelect
+                    )
+                    .testTag("note_leading_text_select_overlay")
+            )
+        }
     }
 }
 

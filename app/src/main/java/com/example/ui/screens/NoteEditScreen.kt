@@ -16,6 +16,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,6 +54,7 @@ import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.PushPin
@@ -107,8 +109,8 @@ import com.example.data.model.NoteEntity
 import com.example.data.preferences.UserDesignPreferences
 import com.example.ui.components.FullscreenImagePreviewDialog
 import com.example.ui.components.NoteBlockEditorState
-import com.example.ui.components.UnifiedInlineTextField
 import com.example.ui.components.UnifiedMediaTextFlowItem
+import com.example.ui.components.UnifiedSelectableLeadingTextBlock
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.CrimsonPrimary
 import com.example.ui.theme.TagColors
@@ -169,7 +171,9 @@ fun NoteEditScreen(
     var previewImagePath by remember { mutableStateOf<String?>(null) }
     var stayInEditAfterSave by remember { mutableStateOf(false) }
 
-    // Seleksi / blok gambar & teks (hanya memunculkan ikon Salin saat ada yang diblok)
+    // Seleksi / blok gambar & tulisan (hanya memunculkan bar Salin saat ada yang diblok atau mode Blok aktif)
+    var isBlockSelectionMode by remember { mutableStateOf(false) }
+    var isLeadingTextSelected by remember { mutableStateOf(false) }
     var selectedBlockIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var focusedBlockId by remember { mutableStateOf<String?>(null) }
     var hasEverFocusedEditor by remember { mutableStateOf(false) }
@@ -381,8 +385,39 @@ fun NoteEditScreen(
         }
     }
 
+    val isAnySelectionMode by remember {
+        derivedStateOf {
+            isBlockSelectionMode || selectedBlockIds.isNotEmpty() || isLeadingTextSelected
+        }
+    }
+
     val hasSelectionBar by remember {
-        derivedStateOf { selectedBlockIds.isNotEmpty() || activeBlockedText.isNotEmpty() }
+        derivedStateOf {
+            isBlockSelectionMode ||
+                selectedBlockIds.isNotEmpty() ||
+                isLeadingTextSelected ||
+                activeBlockedText.isNotEmpty()
+        }
+    }
+
+    val hasSelectableDocumentItems by remember {
+        derivedStateOf {
+            leadingTextValue.text.isNotBlank() || mediaBlocks.isNotEmpty()
+        }
+    }
+
+    val isEverythingSelected by remember {
+        derivedStateOf {
+            val allLeadingSelected = leadingTextValue.text.isBlank() || isLeadingTextSelected
+            val allBlocksSelected = mediaBlocks.all { it.id in selectedBlockIds }
+            hasSelectableDocumentItems && allLeadingSelected && allBlocksSelected
+        }
+    }
+
+    val totalSelectedItemsCount by remember {
+        derivedStateOf {
+            selectedBlockIds.size + (if (isLeadingTextSelected && leadingTextValue.text.isNotBlank()) 1 else 0)
+        }
     }
 
     val isModified by remember {
@@ -449,9 +484,16 @@ fun NoteEditScreen(
         val idsToDelete = selectedBlockIds.toList()
         idsToDelete.forEach { removeBlockById(it) }
         selectedBlockIds = emptySet()
+        if (isLeadingTextSelected) {
+            leadingTextValue = TextFieldValue("")
+            isLeadingTextSelected = false
+        }
+        isBlockSelectionMode = false
     }
 
     val clearSelections: () -> Unit = {
+        isBlockSelectionMode = false
+        isLeadingTextSelected = false
         selectedBlockIds = emptySet()
         titleValue = titleValue.copy(selection = TextRange(titleValue.selection.end))
         leadingTextValue = leadingTextValue.copy(selection = TextRange(leadingTextValue.selection.end))
@@ -460,14 +502,54 @@ fun NoteEditScreen(
         }
     }
 
+    val selectAllDocumentItems: () -> Unit = {
+        isBlockSelectionMode = true
+        if (leadingTextValue.text.isNotBlank()) {
+            isLeadingTextSelected = true
+        }
+        selectedBlockIds = mediaBlocks.map { it.id }.toSet()
+    }
+
     val handleCopySelection: () -> Unit = {
-        if (selectedBlockIds.isNotEmpty()) {
-            val chosenBlocks = currentMediaBlocks.filter { it.id in selectedBlockIds }
-            NoteMediaHelper.copyBlocksToClipboard(context, chosenBlocks)
-            selectedBlockIds = emptySet()
-        } else if (activeBlockedText.isNotEmpty()) {
-            NoteMediaHelper.copySelectedTextToClipboard(context, activeBlockedText)
+        val textParts = buildList {
+            if (!titleValue.selection.collapsed) {
+                val start = titleValue.selection.min.coerceIn(0, titleValue.text.length)
+                val end = titleValue.selection.max.coerceIn(start, titleValue.text.length)
+                val sub = titleValue.text.substring(start, end).trim()
+                if (sub.isNotEmpty()) add(sub)
+            }
+            if (isLeadingTextSelected) {
+                if (leadingTextValue.text.isNotBlank()) add(leadingTextValue.text.trim())
+            } else if (!leadingTextValue.selection.collapsed) {
+                val start = leadingTextValue.selection.min.coerceIn(0, leadingTextValue.text.length)
+                val end = leadingTextValue.selection.max.coerceIn(start, leadingTextValue.text.length)
+                val sub = leadingTextValue.text.substring(start, end).trim()
+                if (sub.isNotEmpty()) add(sub)
+            }
+            mediaBlocks.forEach { block ->
+                if (block.id in selectedBlockIds) {
+                    if (block.textValue.text.isNotBlank()) add(block.textValue.text.trim())
+                } else if (!block.textValue.selection.collapsed) {
+                    val start = block.textValue.selection.min.coerceIn(0, block.textValue.text.length)
+                    val end = block.textValue.selection.max.coerceIn(start, block.textValue.text.length)
+                    val sub = block.textValue.text.substring(start, end).trim()
+                    if (sub.isNotEmpty()) add(sub)
+                }
+            }
+        }
+        val selectedImages = mediaBlocks.filter { it.id in selectedBlockIds }.map { it.imagePath }
+        val combinedText = textParts.joinToString("\n\n")
+
+        if (selectedImages.isNotEmpty() || combinedText.isNotBlank()) {
+            NoteMediaHelper.copyNoteAndImagesToClipboard(
+                context = context,
+                title = "",
+                content = combinedText,
+                imagePaths = selectedImages
+            )
             clearSelections()
+        } else {
+            Toast.makeText(context, "Ketuk gambar atau blok tulisan terlebih dahulu", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -491,8 +573,8 @@ fun NoteEditScreen(
     }
 
     val handleBack = {
-        if (selectedBlockIds.isNotEmpty()) {
-            selectedBlockIds = emptySet()
+        if (isAnySelectionMode) {
+            clearSelections()
         } else if (isModified) {
             showDiscardDialog = true
         } else {
@@ -727,19 +809,18 @@ fun NoteEditScreen(
                 }
             }
 
-            // Contextual Bar: Ikon Salin & Hapus muncul saat gambar/teks diblok
+            // Contextual Bar: Ikon Salin & Hapus muncul saat gambar/tulisan diblok atau mode Blok aktif
             AnimatedVisibility(
                 visible = hasSelectionBar,
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically()
             ) {
                 ContextualCopySelectionBar(
-                    selectedBlocksCount = selectedBlockIds.size,
-                    totalBlocksCount = mediaBlocks.size,
+                    selectedCount = totalSelectedItemsCount,
+                    isBlockSelectionMode = isBlockSelectionMode,
+                    canSelectAll = hasSelectableDocumentItems && !isEverythingSelected,
                     hasBlockedText = activeBlockedText.isNotEmpty(),
-                    onSelectAll = {
-                        selectedBlockIds = mediaBlocks.map { it.id }.toSet()
-                    },
+                    onSelectAll = selectAllDocumentItems,
                     onCopy = handleCopySelection,
                     onDeleteSelected = deleteSelectedBlocks,
                     onClear = clearSelections
@@ -785,12 +866,12 @@ fun NoteEditScreen(
                         .testTag("note_title_input")
                 )
 
-                // Toolbar ringkas: stats + tambah gambar + kamera + poin + waktu
+                // Toolbar ringkas: stats + tambah gambar + kamera + blok + poin + waktu
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val wordCount = remember(currentCombinedContent) {
@@ -805,7 +886,10 @@ fun NoteEditScreen(
                     )
 
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val canAddMore = mediaBlocks.size < NoteMediaHelper.MAX_NOTE_IMAGES
@@ -882,6 +966,55 @@ fun NoteEditScreen(
                             )
                         }
 
+                        // Tombol Blok untuk memilih gambar & tulisan yang akan disalin
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (isAnySelectionMode) AmberSecondary.copy(alpha = 0.25f)
+                                    else Color.White.copy(alpha = 0.08f)
+                                )
+                                .border(
+                                    1.dp,
+                                    if (isAnySelectionMode) AmberSecondary.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.14f),
+                                    RoundedCornerShape(8.dp)
+                                )
+                                .clickable {
+                                    if (!hasSelectableDocumentItems) {
+                                        Toast.makeText(
+                                            context,
+                                            "Belum ada gambar atau tulisan untuk diblok",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    } else if (isAnySelectionMode) {
+                                        clearSelections()
+                                    } else {
+                                        focusManager.clearFocus()
+                                        isBlockSelectionMode = true
+                                        if (mediaBlocks.isEmpty() && leadingTextValue.text.isNotBlank()) {
+                                            isLeadingTextSelected = true
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                                .testTag("toggle_block_selection_mode_button"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SelectAll,
+                                contentDescription = "Blok Gambar dan Tulisan",
+                                tint = if (isAnySelectionMode) AmberSecondary else Color.White.copy(alpha = 0.9f),
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = "Blok",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isAnySelectionMode) AmberSecondary else Color.White.copy(alpha = 0.9f)
+                            )
+                        }
+
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
@@ -927,19 +1060,22 @@ fun NoteEditScreen(
                 )
 
                 // Isi catatan langsung di bawah judul tanpa kotak/folder: Teks -> Gambar -> Teks -> Gambar ...
-                UnifiedInlineTextField(
+                UnifiedSelectableLeadingTextBlock(
                     value = leadingTextValue,
                     onValueChange = { leadingTextValue = it },
                     placeholder = if (mediaBlocks.isEmpty()) "Mulai menulis catatan Anda di sini..." else "",
+                    isSelected = isLeadingTextSelected,
+                    isSelectionMode = isAnySelectionMode,
+                    hasBlocksBelow = mediaBlocks.isNotEmpty(),
                     onFocused = {
                         focusedBlockId = null
                         hasEverFocusedEditor = true
                     },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = if (mediaBlocks.isEmpty()) 320.dp else 20.dp)
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                        .testTag("note_content_input")
+                    onToggleSelect = {
+                        if (leadingTextValue.text.isNotBlank()) {
+                            isLeadingTextSelected = !isLeadingTextSelected
+                        }
+                    }
                 )
 
                 mediaBlocks.forEachIndexed { index, block ->
@@ -950,7 +1086,7 @@ fun NoteEditScreen(
                         index = index,
                         block = block,
                         isSelected = block.id in selectedBlockIds,
-                        isSelectionMode = selectedBlockIds.isNotEmpty(),
+                        isSelectionMode = isAnySelectionMode,
                         isFocusedBlock = focusedBlockId == block.id,
                         focusRequester = requester,
                         onTextValueChange = { updatedValue ->
@@ -1347,14 +1483,22 @@ fun NoteEditScreen(
 
 @Composable
 private fun ContextualCopySelectionBar(
-    selectedBlocksCount: Int,
-    totalBlocksCount: Int,
+    selectedCount: Int,
+    isBlockSelectionMode: Boolean,
+    canSelectAll: Boolean,
     hasBlockedText: Boolean,
     onSelectAll: () -> Unit,
     onCopy: () -> Unit,
     onDeleteSelected: () -> Unit,
     onClear: () -> Unit
 ) {
+    val label = when {
+        selectedCount > 0 -> "$selectedCount diblok"
+        hasBlockedText -> "Teks diblok"
+        isBlockSelectionMode -> "Ketuk gambar/tulisan"
+        else -> "Diblok"
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1368,7 +1512,7 @@ private fun ContextualCopySelectionBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = if (selectedBlocksCount > 0) "$selectedBlocksCount dipilih" else "Teks diblok",
+            text = label,
             color = Color.White,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold
@@ -1378,7 +1522,7 @@ private fun ContextualCopySelectionBar(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (totalBlocksCount > 1 && selectedBlocksCount in 1 until totalBlocksCount) {
+            if (canSelectAll) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
@@ -1396,7 +1540,7 @@ private fun ContextualCopySelectionBar(
                 }
             }
 
-            if (selectedBlocksCount > 0) {
+            if (selectedCount > 0) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
@@ -1407,14 +1551,14 @@ private fun ContextualCopySelectionBar(
                 ) {
                     Icon(
                         imageVector = Icons.Default.DeleteOutline,
-                        contentDescription = "Hapus Gambar Terpilih",
+                        contentDescription = "Hapus Bagian Terpilih",
                         tint = Color(0xFFFF8A80),
                         modifier = Modifier.size(16.dp)
                     )
                 }
             }
 
-            if (selectedBlocksCount > 0 || hasBlockedText) {
+            if (selectedCount > 0 || hasBlockedText) {
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
